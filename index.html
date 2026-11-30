@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HST Painel - App JS</title>
+  <style>
+    * { box-sizing: border-box; font-family: Arial, sans-serif; }
+    body {
+      margin: 0;
+      background: #14171f;
+      color: #f1f5f9;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 20px;
+      gap: 14px;
+    }
+
+    .install-bar {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+
+    button {
+      cursor: pointer;
+      border: 1px solid #334155;
+      background: #1e293b;
+      color: #f8fafc;
+      padding: 8px 14px;
+      border-radius: 8px;
+      font-weight: 600;
+    }
+    button:hover { background: #334155; }
+
+    /* Botão flutuante com a foto */
+    #hst-float-btn {
+      display: none;
+      position: fixed;
+      right: 22px;
+      bottom: 22px;
+      width: 68px;
+      height: 68px;
+      padding: 4px;
+      border-radius: 50%;
+      background: #09090b;
+      border: 2px solid #eab308;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65);
+      z-index: 9999;
+      overflow: hidden;
+    }
+    #hst-float-btn img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      border-radius: 50%;
+      background: #ffffff;
+    }
+
+    /* Mini painel preto */
+    #hst-panel {
+      display: none;
+      position: fixed;
+      right: 22px;
+      bottom: 102px;
+      width: 290px;
+      background: #09090b;
+      border: 1px solid #27272a;
+      border-radius: 12px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.8);
+      z-index: 9999;
+      overflow: hidden;
+    }
+
+    .panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 12px;
+      background: #000000;
+      border-bottom: 1px solid #27272a;
+      font-size: 13px;
+      font-weight: bold;
+      letter-spacing: 0.5px;
+    }
+
+    .tabs {
+      display: flex;
+      background: #111113;
+      border-bottom: 1px solid #27272a;
+    }
+    .tab-btn {
+      flex: 1;
+      border: none;
+      border-radius: 0;
+      background: transparent;
+      color: #a1a1aa;
+      padding: 9px 6px;
+      font-size: 12px;
+    }
+    .tab-btn.active {
+      background: #09090b;
+      color: #facc15;
+      border-bottom: 2px solid #facc15;
+    }
+
+    .tab-content {
+      display: none;
+      padding: 12px;
+      flex-direction: column;
+      gap: 10px;
+      background: #09090b;
+    }
+    .tab-content.active {
+      display: flex;
+    }
+
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: #141417;
+      border: 1px solid #27272a;
+      padding: 8px 10px;
+      border-radius: 8px;
+      font-size: 13px;
+    }
+
+    canvas {
+      background: #0f172a;
+      border: 1px solid #334155;
+      border-radius: 10px;
+      max-width: 100%;
+    }
+  </style>
+</head>
+<body>
+  <div class="install-bar">
+    <button id="installBtn" type="button">Instalar / Abrir Botão HST</button>
+    <span id="statusText" style="font-size: 13px; color: #94a3b8;">Botão não instalado na tela</span>
+  </div>
+
+  <!-- Área de visualização / simulação do app -->
+  <canvas id="simCanvas" width="720" height="400"></canvas>
+
+  <!-- Botão flutuante com a imagem -->
+  <button id="hst-float-btn" type="button" title="Abrir painel HST">
+    <!-- Substitua o src abaixo pelo caminho ou URL da sua imagem -->
+    <img id="hst-icon" src="361926.jpg" alt="HST" />
+  </button>
+
+  <!-- Mini painel preto em abas -->
+  <div id="hst-panel">
+    <div class="panel-header">
+      <span>HST MENU</span>
+      <button id="closePanelBtn" type="button" style="padding: 2px 8px; font-size: 12px;">✕</button>
+    </div>
+
+    <div class="tabs">
+      <button class="tab-btn active" data-tab="tab-players" type="button">Players</button>
+      <button class="tab-btn" data-tab="tab-xray" type="button">X-Ray</button>
+    </div>
+
+    <!-- Aba Players -->
+    <div id="tab-players" class="tab-content active">
+      <label class="toggle-row">
+        <span>ESP Player Box</span>
+        <input id="optEspBox" type="checkbox" checked />
+      </label>
+
+      <label class="toggle-row">
+        <span>ESP Line Player</span>
+        <input id="optEspLine" type="checkbox" checked />
+      </label>
+
+      <label class="toggle-row">
+        <span>Bater a 4 blocos</span>
+        <input id="optReach4" type="checkbox" />
+      </label>
+    </div>
+
+    <!-- Aba X-Ray -->
+    <div id="tab-xray" class="tab-content">
+      <label class="toggle-row">
+        <span>X-Ray</span>
+        <input id="optXray" type="checkbox" />
+      </label>
+    </div>
+  </div>
+
+  <script>
+    const state = {
+      installed: false,
+      panelOpen: false,
+      espBox: true,
+      espLine: true,
+      reach4Blocks: false,
+      xray: false
+    };
+
+    const installBtn = document.getElementById("installBtn");
+    const statusText = document.getElementById("statusText");
+    const floatBtn = document.getElementById("hst-float-btn");
+    const panel = document.getElementById("hst-panel");
+    const closePanelBtn = document.getElementById("closePanelBtn");
+
+    const optEspBox = document.getElementById("optEspBox");
+    const optEspLine = document.getElementById("optEspLine");
+    const optReach4 = document.getElementById("optReach4");
+    const optXray = document.getElementById("optXray");
+
+    // 1) Apertar botão para instalar/exibir o botão com a foto
+    installBtn.addEventListener("click", () => {
+      state.installed = true;
+      floatBtn.style.display = "block";
+      statusText.textContent = "Botão HST instalado! Clique nele para abrir o painel.";
+    });
+
+    // 2) Apertar o botão da foto abre/fecha o mini painel preto
+    floatBtn.addEventListener("click", () => {
+      state.panelOpen = !state.panelOpen;
+      panel.style.display = state.panelOpen ? "block" : "none";
+    });
+
+    closePanelBtn.addEventListener("click", () => {
+      state.panelOpen = false;
+      panel.style.display = "none";
+    });
+
+    // 3) Troca de abas
+    document.querySelectorAll(".tab-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
+        document.querySelectorAll(".tab-content").forEach((c) => c.classList.remove("active"));
+
+        btn.classList.add("active");
+        document.getElementById(btn.dataset.tab).classList.add("active");
+      });
+    });
+
+    // 4) Eventos das opções
+    optEspBox.addEventListener("change", (e) => { state.espBox = e.target.checked; render(); });
+    optEspLine.addEventListener("change", (e) => { state.espLine = e.target.checked; render(); });
+    optReach4.addEventListener("change", (e) => { state.reach4Blocks = e.target.checked; render(); });
+    optXray.addEventListener("change", (e) => { state.xray = e.target.checked; render(); });
+
+    // Simulação visual no canvas (1 bloco = 32px na simulação)
+    const canvas = document.getElementById("simCanvas");
+    const ctx = canvas.getContext("2d");
+    const BLOCK_PX = 32;
+
+    const player = { x: 140, y: 200 };
+    const walls = [
+      { x: 260, y: 80, w: 32, h: 240 },
+      { x: 430, y: 120, w: 32, h: 180 }
+    ];
+    const enemies = [
+      { name: "Player_1", x: 220, y: 180, w: 22, h: 42 },
+      { name: "Player_2", x: 340, y: 220, w: 22, h: 42 },
+      { name: "Player_3", x: 510, y: 160, w: 22, h: 42 }
+    ];
+
+    function render() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // Blocos / paredes com suporte a X-Ray
+      for (const w of walls) {
+        if (!state.xray) {
+          ctx.fillStyle = "#475569";
+          ctx.fillRect(w.x, w.y, w.w, w.h);
+        }
+        ctx.strokeStyle = state.xray ? "rgba(148, 163, 184, 0.5)" : "#94a3b8";
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(w.x, w.y, w.w, w.h);
+      }
+
+      // Alcance (3 blocos padrão vs 4 blocos)
+      const reachBlocks = state.reach4Blocks ? 4 : 3;
+      const reachRadius = reachBlocks * BLOCK_PX;
+
+      ctx.beginPath();
+      ctx.arc(player.x, player.y, reachRadius, 0, Math.PI * 2);
+      ctx.strokeStyle = state.reach4Blocks ? "rgba(250, 204, 21, 0.65)" : "rgba(56, 189, 248, 0.35)";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      // ESP de jogadores
+      for (const p of enemies) {
+        const cx = p.x + p.w / 2;
+        const cy = p.y + p.h / 2;
+
+        if (state.espLine) {
+          ctx.beginPath();
+          ctx.moveTo(player.x, player.y);
+          ctx.lineTo(cx, cy);
+          ctx.strokeStyle = "#22c55e";
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+        }
+
+        if (state.espBox) {
+          ctx.strokeStyle = "#4ade80";
+          ctx.lineWidth = 2;
+          ctx.strokeRect(p.x, p.y, p.w, p.h);
+        }
+
+        ctx.fillStyle = "#f8fafc";
+        ctx.font = "12px sans-serif";
+        ctx.fillText(p.name, p.x, p.y - 6);
+      }
+
+      // Jogador local
+      ctx.fillStyle = "#facc15";
+      ctx.beginPath();
+      ctx.arc(player.x, player.y, 8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    render();
+  </script>
+</body>
+</html>
