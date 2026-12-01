@@ -1,3 +1,271 @@
+// ==========================================
+// 1. app/src/main/AndroidManifest.xml
+// ==========================================
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.exemplo.hstpainel">
+
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+
+    <application
+        android:allowBackup="true"
+        android:label="HST Painel"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.AppCompat.Light.NoActionBar">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <service
+            android:name=".FloatingOverlayService"
+            android:exported="false" />
+
+    </application>
+</manifest>
+
+
+// ==========================================
+// 2. app/src/main/res/layout/activity_main.xml
+// ==========================================
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#14171F">
+
+    <WebView
+        android:id="@+id/webView"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+</FrameLayout>
+
+
+// ==========================================
+// 3. app/src/main/java/com/exemplo/hstpainel/FloatingOverlayService.kt
+// ==========================================
+package com.exemplo.hstpainel
+
+import android.annotation.SuppressLint
+import android.app.Service
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.graphics.drawable.GradientDrawable
+import android.os.Build
+import android.os.IBinder
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
+import android.widget.ImageView
+import kotlin.math.abs
+
+class FloatingOverlayService : Service() {
+
+    private var windowManager: WindowManager? = null
+    private var floatingView: View? = null
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onCreate() {
+        super.onCreate()
+        windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+
+        val iconView = ImageView(this).apply {
+            setImageResource(android.R.drawable.ic_menu_compass)
+            setPadding(20, 20, 20, 20)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#09090B"))
+                setStroke(5, Color.parseColor("#EAB308"))
+            }
+        }
+
+        val layoutFlag = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            @Suppress("DEPRECATION")
+            WindowManager.LayoutParams.TYPE_PHONE
+        }
+
+        val params = WindowManager.LayoutParams(
+            160,
+            160,
+            layoutFlag,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = 40
+            y = 240
+        }
+
+        var initialX = 0
+        var initialY = 0
+        var initialTouchX = 0f
+        var initialTouchY = 0f
+        var moved = false
+
+        iconView.setOnTouchListener { _, event ->
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    initialX = params.x
+                    initialY = params.y
+                    initialTouchX = event.rawX
+                    initialTouchY = event.rawY
+                    moved = false
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = (event.rawX - initialTouchX).toInt()
+                    val dy = (event.rawY - initialTouchY).toInt()
+                    if (abs(dx) > 8 || abs(dy) > 8) moved = true
+                    params.x = (initialX + dx).coerceAtLeast(0)
+                    params.y = (initialY + dy).coerceAtLeast(0)
+                    windowManager?.updateViewLayout(iconView, params)
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (!moved) {
+                        val launchIntent = Intent(this, MainActivity::class.java).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                        }
+                        startActivity(launchIntent)
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
+
+        floatingView = iconView
+        windowManager?.addView(floatingView, params)
+    }
+
+    override fun onDestroy() {
+        floatingView?.let { windowManager?.removeView(it) }
+        floatingView = null
+        super.onDestroy()
+    }
+}
+
+
+// ==========================================
+// 4. app/src/main/java/com/exemplo/hstpainel/MainActivity.kt
+// ==========================================
+package com.exemplo.hstpainel
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import android.webkit.JavascriptInterface
+import android.webkit.WebView
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+
+class MainActivity : AppCompatActivity() {
+
+    private lateinit var webView: WebView
+
+    private val overlayPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+            val granted = hasOverlayPermission()
+            if (granted) {
+                startOverlayService()
+            }
+            notifyWebPermission(granted)
+        }
+
+    private fun hasOverlayPermission(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            Settings.canDrawOverlays(this)
+        } else {
+            true
+        }
+    }
+
+    private fun startOverlayService() {
+        if (hasOverlayPermission()) {
+            startService(Intent(this, FloatingOverlayService::class.java))
+        }
+    }
+
+    inner class OverlayBridge {
+        @JavascriptInterface
+        fun requestOverlayPermission() {
+            runOnUiThread {
+                Toast.makeText(
+                    this@MainActivity,
+                    "Abrindo permissão de sobreposição...",
+                    Toast.LENGTH_SHORT
+                ).show()
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    if (!Settings.canDrawOverlays(this@MainActivity)) {
+                        val intent = Intent(
+                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            Uri.parse("package:$packageName")
+                        )
+                        overlayPermissionLauncher.launch(intent)
+                    } else {
+                        startOverlayService()
+                        Toast.makeText(
+                            this@MainActivity,
+                            "Permissão já concedida!",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        notifyWebPermission(true)
+                    }
+                } else {
+                    startOverlayService()
+                    notifyWebPermission(true)
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun hasOverlayPermission(): Boolean {
+            return this@MainActivity.hasOverlayPermission()
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_main)
+
+        webView = findViewById(R.id.webView)
+        webView.settings.javaScriptEnabled = true
+        webView.settings.domStorageEnabled = true
+        webView.addJavascriptInterface(OverlayBridge(), "AndroidOverlay")
+
+        webView.loadUrl("file:///android_asset/index.html")
+    }
+
+    fun notifyWebPermission(granted: Boolean) {
+        runOnUiThread {
+            webView.evaluateJavascript(
+                "window.onNativeOverlayResult && window.onNativeOverlayResult($granted);",
+                null
+            )
+        }
+    }
+}
+
+
+// ==========================================
+// 5. app/src/main/assets/index.html
+// ==========================================
 <!DOCTYPE html>
 <html lang="pt-PT">
 <head>
@@ -18,14 +286,14 @@
       display: flex;
       flex-direction: column;
       align-items: center;
-      padding: 20px;
-      gap: 14px;
-      overflow: hidden;
+      padding: 16px;
+      gap: 12px;
+      overflow-x: hidden;
     }
 
     .top-bar {
       display: flex;
-      gap: 10px;
+      gap: 8px;
       align-items: center;
       flex-wrap: wrap;
       justify-content: center;
@@ -37,7 +305,7 @@
       border: 1px solid #334155;
       background: #1e293b;
       color: #f8fafc;
-      padding: 8px 14px;
+      padding: 8px 12px;
       border-radius: 8px;
       font-weight: 600;
       font-size: 13px;
@@ -56,11 +324,11 @@
     #hst-float-btn {
       display: none;
       position: fixed;
-      left: 24px;
-      top: 120px;
-      width: 72px;
-      height: 72px;
-      padding: 4px;
+      left: 20px;
+      top: 110px;
+      width: 68px;
+      height: 68px;
+      padding: 3px;
       border-radius: 50%;
       background: #09090b;
       border: 2px solid #eab308;
@@ -83,9 +351,10 @@
     #hst-panel {
       display: none;
       position: fixed;
-      left: 110px;
-      top: 120px;
-      width: 290px;
+      left: 20px;
+      top: 190px;
+      width: 270px;
+      max-width: calc(100vw - 24px);
       background: #09090b;
       border: 1px solid #27272a;
       border-radius: 12px;
@@ -286,7 +555,7 @@
 
     installBtn.addEventListener("click", () => {
       floatBtn.style.display = "block";
-      statusText.textContent = "Botão visível na janela atual. Arrasta ou clica nele.";
+      statusText.textContent = "Botão visível. Arrasta ou toca nele para abrir o painel.";
     });
 
     photoInput.addEventListener("change", (e) => {
@@ -302,59 +571,91 @@
     });
 
     hstIcon.addEventListener("error", () => {
-      statusText.textContent = "Foto não encontrada na pasta — usa 'Escolher Foto'.";
+      statusText.textContent = "Foto padrão não encontrada — usa 'Escolher Foto'.";
     });
 
-    function makeDraggable(el, handle, onTap) {
-      let dragging = false;
-      let moved = false;
-      let startX = 0;
-      let startY = 0;
-      let origLeft = 0;
-      let origTop = 0;
-
-      handle.addEventListener("pointerdown", (e) => {
-        if (e.target.tagName === "BUTTON") return;
-        dragging = true;
-        moved = false;
-        handle.setPointerCapture(e.pointerId);
-
-        const rect = el.getBoundingClientRect();
-        startX = e.clientX;
-        startY = e.clientY;
-        origLeft = rect.left;
-        origTop = rect.top;
-      });
-
-      handle.addEventListener("pointermove", (e) => {
-        if (!dragging) return;
-        const dx = e.clientX - startX;
-        const dy = e.clientY - startY;
-        if (Math.abs(dx) > 4 || Math.abs(dy) > 4) moved = true;
-
-        const maxLeft = window.innerWidth - el.offsetWidth;
-        const maxTop = window.innerHeight - el.offsetHeight;
-        const nextLeft = Math.max(0, Math.min(maxLeft, origLeft + dx));
-        const nextTop = Math.max(0, Math.min(maxTop, origTop + dy));
-
-        el.style.left = `${nextLeft}px`;
-        el.style.top = `${nextTop}px`;
-      });
-
-      handle.addEventListener("pointerup", (e) => {
-        if (!dragging) return;
-        dragging = false;
-        handle.releasePointerCapture(e.pointerId);
-        if (!moved && typeof onTap === "function") onTap();
-      });
+    function posicionarPainelPertoDoBotao() {
+      const btnRect = floatBtn.getBoundingClientRect();
+      const panelWidth = Math.min(270, window.innerWidth - 24);
+      const nextLeft = Math.max(12, Math.min(window.innerWidth - panelWidth - 12, btnRect.left));
+      const nextTop = Math.max(12, Math.min(window.innerHeight - 280, btnRect.bottom + 10));
+      panel.style.left = `${nextLeft}px`;
+      panel.style.top = `${nextTop}px`;
     }
 
-    makeDraggable(floatBtn, floatBtn, () => {
+    function enableDrag(target, handle, onTap) {
+      let active = false;
+      let dragged = false;
+      let startX = 0;
+      let startY = 0;
+      let initX = 0;
+      let initY = 0;
+
+      function getPos(ev) {
+        if (ev.touches && ev.touches[0]) {
+          return { x: ev.touches[0].clientX, y: ev.touches[0].clientY };
+        }
+        if (ev.changedTouches && ev.changedTouches[0]) {
+          return { x: ev.changedTouches[0].clientX, y: ev.changedTouches[0].clientY };
+        }
+        return { x: ev.clientX, y: ev.clientY };
+      }
+
+      function down(ev) {
+        if (["BUTTON", "INPUT", "LABEL"].includes(ev.target.tagName)) return;
+        const p = getPos(ev);
+        const rect = target.getBoundingClientRect();
+        active = true;
+        dragged = false;
+        startX = p.x;
+        startY = p.y;
+        initX = rect.left;
+        initY = rect.top;
+      }
+
+      function move(ev) {
+        if (!active) return;
+        const p = getPos(ev);
+        const dx = p.x - startX;
+        const dy = p.y - startY;
+        if (Math.abs(dx) > 6 || Math.abs(dy) > 6) {
+          dragged = true;
+          if (ev.cancelable) ev.preventDefault();
+        }
+        const maxX = Math.max(0, window.innerWidth - target.offsetWidth);
+        const maxY = Math.max(0, window.innerHeight - target.offsetHeight);
+        target.style.left = Math.min(maxX, Math.max(0, initX + dx)) + "px";
+        target.style.top = Math.min(maxY, Math.max(0, initY + dy)) + "px";
+      }
+
+      function up() {
+        if (!active) return;
+        active = false;
+        if (!dragged && typeof onTap === "function") {
+          onTap();
+        }
+      }
+
+      handle.addEventListener("mousedown", down);
+      window.addEventListener("mousemove", move);
+      window.addEventListener("mouseup", up);
+
+      handle.addEventListener("touchstart", down, { passive: true });
+      window.addEventListener("touchmove", move, { passive: false });
+      window.addEventListener("touchend", up);
+    }
+
+    enableDrag(floatBtn, floatBtn, () => {
       state.panelOpen = !state.panelOpen;
-      panel.style.display = state.panelOpen ? "block" : "none";
+      if (state.panelOpen) {
+        posicionarPainelPertoDoBotao();
+        panel.style.display = "block";
+      } else {
+        panel.style.display = "none";
+      }
     });
 
-    makeDraggable(panel, dragHandle);
+    enableDrag(panel, dragHandle);
 
     closePanelBtn.addEventListener("click", () => {
       state.panelOpen = false;
