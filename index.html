@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="pt-BR">
+<html lang="pt-PT">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>HST Painel Corrigido</title>
+  <title>HST Painel - Permissão</title>
   <style>
     * { box-sizing: border-box; font-family: Arial, sans-serif; }
     body {
@@ -39,7 +39,11 @@
     }
     button:hover, .file-label:hover { background: #334155; }
 
-    /* Botão flutuante arrastável com a foto */
+    #permissionBtn {
+      border-color: #eab308;
+      color: #fde047;
+    }
+
     #hst-float-btn {
       display: none;
       position: fixed;
@@ -66,7 +70,6 @@
       pointer-events: none;
     }
 
-    /* Mini painel preto arrastável */
     #hst-panel {
       display: none;
       position: fixed;
@@ -136,6 +139,18 @@
       font-size: 13px;
     }
 
+    .perm-box {
+      background: #141417;
+      border: 1px solid #27272a;
+      padding: 8px 10px;
+      border-radius: 8px;
+      font-size: 12px;
+      color: #cbd5e1;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
     canvas {
       background: #0f172a;
       border: 1px solid #334155;
@@ -146,10 +161,11 @@
 </head>
 <body>
   <div class="top-bar">
+    <button id="permissionBtn" type="button">Pedir Permissão de Sobreposição</button>
     <button id="installBtn" type="button">Instalar / Mostrar Botão</button>
     <label class="file-label" for="photoInput">Escolher Foto</label>
     <input id="photoInput" type="file" accept="image/*" style="display:none;" />
-    <span id="statusText" style="font-size: 12px; color: #94a3b8;">Clique em Instalar / Mostrar Botão</span>
+    <span id="statusText" style="font-size: 12px; color: #94a3b8;">Permissão: pendente</span>
   </div>
 
   <canvas id="simCanvas" width="720" height="380"></canvas>
@@ -191,11 +207,17 @@
         <span>X-Ray</span>
         <input id="optXray" type="checkbox" />
       </label>
+
+      <div class="perm-box">
+        <span id="panelPermStatus">Sobreposição: não solicitada</span>
+        <button id="panelRequestPermBtn" type="button" style="padding: 6px 10px; font-size: 12px;">Pedir permissão</button>
+      </div>
     </div>
   </div>
 
   <script>
     const state = {
+      overlayPermission: false,
       panelOpen: false,
       espBox: true,
       espLine: true,
@@ -203,6 +225,9 @@
       xray: false
     };
 
+    const permissionBtn = document.getElementById("permissionBtn");
+    const panelRequestPermBtn = document.getElementById("panelRequestPermBtn");
+    const panelPermStatus = document.getElementById("panelPermStatus");
     const installBtn = document.getElementById("installBtn");
     const photoInput = document.getElementById("photoInput");
     const hstIcon = document.getElementById("hst-icon");
@@ -212,13 +237,28 @@
     const dragHandle = document.getElementById("panelDragHandle");
     const closePanelBtn = document.getElementById("closePanelBtn");
 
-    // Mostra o botão flutuante
+    function solicitarPermissao() {
+      const aceitou = confirm(
+        "Simulação de permissão de sobreposição:\nPermitir que o botão/painel flutuante atue sobre a tela?"
+      );
+      state.overlayPermission = aceitou;
+      if (aceitou) {
+        statusText.textContent = "Permissão concedida (simulação web). Já podes mostrar o botão.";
+        panelPermStatus.textContent = "Sobreposição: concedida (simulação web)";
+      } else {
+        statusText.textContent = "Permissão recusada.";
+        panelPermStatus.textContent = "Sobreposição: recusada";
+      }
+    }
+
+    permissionBtn.addEventListener("click", solicitarPermissao);
+    panelRequestPermBtn.addEventListener("click", solicitarPermissao);
+
     installBtn.addEventListener("click", () => {
       floatBtn.style.display = "block";
-      statusText.textContent = "Arraste o botão ou clique nele para abrir o painel.";
+      statusText.textContent = "Botão visível na janela atual. Arrasta ou clica nele.";
     });
 
-    // Carrega qualquer foto escolhida pelo usuário
     photoInput.addEventListener("change", (e) => {
       const file = e.target.files?.[0];
       if (!file) return;
@@ -226,17 +266,15 @@
       reader.onload = () => {
         hstIcon.src = reader.result;
         floatBtn.style.display = "block";
-        statusText.textContent = "Foto carregada no botão!";
+        statusText.textContent = "Foto carregada no botão.";
       };
       reader.readAsDataURL(file);
     });
 
-    // Se a imagem padrão falhar, mostra aviso claro
     hstIcon.addEventListener("error", () => {
-      statusText.textContent = "Foto não encontrada na pasta — use 'Escolher Foto'.";
+      statusText.textContent = "Foto não encontrada na pasta — usa 'Escolher Foto'.";
     });
 
-    // Função para tornar qualquer elemento arrastável sem conflitar com clique
     function makeDraggable(el, handle, onTap) {
       let dragging = false;
       let moved = false;
